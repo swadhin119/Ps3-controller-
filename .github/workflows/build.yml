@@ -40,8 +40,10 @@ jobs:
         # so unpack the sdist and use the package folder directly.
         run: |
           pip install pyinstaller==6.11.1
-          pip download vgamepad==0.1.0 --no-deps --no-binary :all: -d vgdl
-          tar -xzf vgdl/vgamepad-0.1.0.tar.gz -C vgdl
+          $url = (Invoke-RestMethod https://pypi.org/pypi/vgamepad/0.1.0/json).urls | Where-Object { $_.packagetype -eq 'sdist' } | Select-Object -First 1 -ExpandProperty url
+          New-Item -ItemType Directory -Force vgdl | Out-Null
+          Invoke-WebRequest $url -OutFile vgdl/vg.tar.gz
+          tar -xzf vgdl/vg.tar.gz -C vgdl
           Copy-Item -Recurse vgdl/vgamepad-0.1.0/vgamepad pc/vgamepad
       - name: Build EXE
         shell: pwsh
