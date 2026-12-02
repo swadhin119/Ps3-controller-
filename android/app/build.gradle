@@ -1,0 +1,38 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.dbc14.controller'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.dbc14.controller"
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    signingConfigs {
+        // Debug key is fine for side-loading; the APK is installable on any phone.
+        release {
+            storeFile file("${rootDir}/dbc14.keystore")
+            storePassword "dbc14controller"
+            keyAlias "dbc14"
+            keyPassword "dbc14controller"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
