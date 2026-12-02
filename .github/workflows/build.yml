@@ -48,7 +48,10 @@ jobs:
       - name: Build EXE
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name DBC14-Controller-PC --paths pc --collect-all vgamepad pc/dbc14_controller_pc.py
+          pyinstaller --noconfirm --onefile --windowed --name DBC14-Controller-PC --paths pc --hidden-import vgamepad --add-binary "pc/vgamepad/win/vigem/client/x64/ViGEmClient.dll;vgamepad/win/vigem/client/x64" --add-binary "pc/vgamepad/win/vigem/client/x86/ViGEmClient.dll;vgamepad/win/vigem/client/x86" pc/dbc14_controller_pc.py
+          pip install pefile
+          $listing = pyi-archive_viewer -l dist/DBC14-Controller-PC.exe | Out-String
+          if ($listing -notmatch 'ViGEmClient.dll') { throw "ViGEmClient.dll missing from exe" }
           $pkg = "DBC14-Controller-PC"
           New-Item -ItemType Directory -Force $pkg | Out-Null
           Copy-Item dist/DBC14-Controller-PC.exe $pkg/
