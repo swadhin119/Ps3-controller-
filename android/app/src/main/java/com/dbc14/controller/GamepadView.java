@@ -2,6 +2,7 @@ package com.dbc14.controller;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
@@ -11,6 +12,7 @@ import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.SparseArray;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -42,6 +44,10 @@ public class GamepadView extends View {
     private final List<Control> controls = new ArrayList<>();
     private final SparseArray<Control> pointers = new SparseArray<>();
     private boolean connected;
+    private final RectF tmpRect = new RectF();
+    private Bitmap background;
+    /** Stick dead zone (fraction of radius) - stops jitter when the thumb rests near the centre. */
+    private static final float DEAD_ZONE = 0.08f;
 
     // edit mode state
     private boolean editMode;
@@ -63,6 +69,8 @@ public class GamepadView extends View {
         dash.setPathEffect(new DashPathEffect(new float[]{14, 10}, 0));
         text.setTextAlign(Paint.Align.CENTER);
         text.setFakeBoldText(true);
+        setLayerType(LAYER_TYPE_HARDWARE, null);
+        setHapticFeedbackEnabled(true);
     }
 
     public void setConnected(boolean c) {
@@ -141,6 +149,20 @@ public class GamepadView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         buildLayout(w, h);
+        background = null;
+        if (w > 0 && h > 0) {
+            background = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+            drawBackground(new Canvas(background), w, h);
+        }
+    }
+
+    private void drawBackground(Canvas c, int w, int h) {
+        fill.setColor(Color.rgb(14, 58, 32));
+        c.drawRect(0, 0, w, h, fill);
+        fill.setColor(Color.rgb(18, 70, 38));
+        for (int i = 0; i < 10; i += 2) c.drawRect(w * i / 10f, 0, w * (i + 1) / 10f, h, fill);
+        fill.setColor(Color.argb(60, 220, 200, 140));
+        c.drawRect(w * 0.47f, h * 0.22f, w * 0.53f, h, fill);
     }
 
     private void buildLayout(int w, int h) {
@@ -211,6 +233,10 @@ public class GamepadView extends View {
         }
         int action = e.getActionMasked();
         int idx = e.getActionIndex();
+        if (action == MotionEvent.ACTION_DOWN && Build.VERSION.SDK_INT >= 30) {
+            // Deliver touches at the full touchscreen rate instead of once per frame -> lower latency.
+            requestUnbufferedDispatch(e);
+        }
         switch (action) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
@@ -333,6 +359,8 @@ public class GamepadView extends View {
     }
 
     private void buzz() {
+        if (performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY,
+                HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING)) return;
         if (vibrator == null) return;
         try {
             if (Build.VERSION.SDK_INT >= 26) {
@@ -348,13 +376,8 @@ public class GamepadView extends View {
     @Override
     protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();
-        // Cricket pitch backdrop
-        fill.setColor(Color.rgb(14, 58, 32));
-        c.drawRect(0, 0, w, h, fill);
-        fill.setColor(Color.rgb(18, 70, 38));
-        for (int i = 0; i < 10; i += 2) c.drawRect(w * i / 10f, 0, w * (i + 1) / 10f, h, fill);
-        fill.setColor(Color.argb(60, 220, 200, 140));
-        c.drawRect(w * 0.47f, h * 0.22f, w * 0.53f, h, fill);
+        if (background != null) c.drawBitmap(background, 0, 0, null);
+        else drawBackground(c, w, h);
 
         text.setTextSize(h * 0.035f);
         if (editMode) {
@@ -463,7 +486,8 @@ public class GamepadView extends View {
             stroke.setStrokeWidth(pressed ? 5 : 2);
             String subText = customLabel != null ? customLabel : sub;
             if (!round) {
-                RectF rect = new RectF(cx - halfW(), cy - halfH(), cx + halfW(), cy + halfH());
+                RectF rect = tmpRect;
+                rect.set(cx - halfW(), cy - halfH(), cx + halfW(), cy + halfH());
                 float rr = rect.height() * 0.3f;
                 c.drawRoundRect(rect, rr, rr, fill);
                 c.drawRoundRect(rect, rr, rr, stroke);
@@ -496,7 +520,7 @@ public class GamepadView extends View {
         final int side;
         final String label;
         final float br;
-        float kx, ky;
+        float kx, ky, outX, outY;
         boolean active;
 
         Stick(int side, String key, String label, float cx, float cy, float r) {
@@ -518,15 +542,23 @@ public class GamepadView extends View {
             float r = r();
             float dx = (x - cx) / r, dy = (y - cy) / r;
             float len = (float) Math.hypot(dx, dy);
-            if (len > 1f) { dx /= len; dy /= len; }
-            if (dx == kx && dy == ky) return;
-            kx = dx; ky = dy;
-            net.stick(side, kx, -ky); // up = positive Y, like a real pad
+            if (len > 1f) { dx /= len; dy /= len; len = 1f; }
+            kx = dx; ky = dy; // knob follows the finger exactly
+            // Output: dead zone, then rescale so the full range is still reachable.
+            float ox = 0, oy = 0;
+            if (len > DEAD_ZONE) {
+                float k = (len - DEAD_ZONE) / (1f - DEAD_ZONE) / len;
+                ox = dx * k;
+                oy = dy * k;
+            }
+            if (ox == outX && oy == outY) return;
+            outX = ox; outY = oy;
+            net.stick(side, ox, -oy); // up = positive Y, like a real pad
         }
 
         void up(int id) {
             active = false;
-            kx = 0; ky = 0;
+            kx = 0; ky = 0; outX = 0; outY = 0;
             net.stick(side, 0, 0);
         }
 
@@ -609,10 +641,11 @@ public class GamepadView extends View {
 
         void drawArm(Canvas c, float l, float t, float r, float b, boolean on) {
             fill.setColor(on ? Color.rgb(160, 160, 170) : Color.rgb(50, 50, 55));
-            c.drawRoundRect(new RectF(l, t, r, b), 6, 6, fill);
+            tmpRect.set(l, t, r, b);
+            c.drawRoundRect(tmpRect, 6, 6, fill);
             stroke.setStrokeWidth(2);
             stroke.setColor(Color.argb(160, 255, 255, 255));
-            c.drawRoundRect(new RectF(l, t, r, b), 6, 6, stroke);
+            c.drawRoundRect(tmpRect, 6, 6, stroke);
         }
     }
 

@@ -130,7 +130,13 @@ class Pad:
             gp.reset()
         else:
             return
-        gp.update()
+        self.dirty = True
+
+    def flush(self):
+        """Send all changes from one network packet to the driver in a single update."""
+        if self.gp is not None and getattr(self, "dirty", False):
+            self.dirty = False
+            self.gp.update()
 
     def reset(self):
         if self.gp is not None:
@@ -176,6 +182,7 @@ class Server(threading.Thread):
                                 self.pad.handle(line)
                             except Exception as e:
                                 self.log(f"Bad message {line!r}: {e}")
+                    self.pad.flush()
             except (socket.timeout, OSError):
                 pass
             finally:

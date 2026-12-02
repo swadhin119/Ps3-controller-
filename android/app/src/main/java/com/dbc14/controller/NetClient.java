@@ -20,6 +20,7 @@ public class NetClient {
     private final Object stickLock = new Object();
     private final float[] stick = new float[4]; // lx, ly, rx, ry
     private final boolean[] stickDirty = new boolean[2];
+    private boolean wakePending;
 
     private volatile boolean running;
     private volatile String host;
@@ -60,6 +61,8 @@ public class NetClient {
             stick[side * 2] = x;
             stick[side * 2 + 1] = y;
             stickDirty[side] = true;
+            if (wakePending) return; // sender already woken, it will pick up the latest value
+            wakePending = true;
         }
         queue.offer(""); // wake the sender
     }
@@ -78,6 +81,8 @@ public class NetClient {
                 listener.onStatus(false, "Connecting to " + host + ":" + port + " ...");
                 Socket s = new Socket();
                 s.setTcpNoDelay(true);
+                try { s.setTrafficClass(0x10); } catch (Exception ignored) { } // IPTOS_LOWDELAY
+                s.setSendBufferSize(8192);
                 s.connect(new InetSocketAddress(host, port), 3000);
                 socket = s;
                 OutputStream out = s.getOutputStream();
@@ -94,6 +99,7 @@ public class NetClient {
                         if (!more.isEmpty()) sb.append(more).append('\n');
                     }
                     synchronized (stickLock) {
+                        wakePending = false;
                         for (int i = 0; i < 2; i++) {
                             if (stickDirty[i]) {
                                 stickDirty[i] = false;
