@@ -39,6 +39,15 @@ Phone me *Settings → Hotspot & tethering → USB tethering* ON karo. PC app jo
    ( LEFT )                              (X)   (B)
    ( STICK)      D-PAD   (RIGHT STICK)       (A)
 ```
+### Apna layout banao (customization)
+Phone app me upar **Layout** dabao:
+- Kisi bhi button / joystick / D-pad ko **tap karke kheencho** → nayi jagah.
+- **Do ungli se pinch** ya **−/+ Size** → chhota/bada.
+- **Hide** → jo button nahi chahiye use chhupao (edit mode me dobara **Show** kar sakte ho).
+- **Label** → button pe apna naam likho (jaise *Loft*, *Defend*, *Run*).
+- **Reset** → sab default par wapas. **Done** → save karke khelna shuru.
+Layout phone me save rehta hai.
+
 Multi-touch support hai – ek saath stick aur buttons dabaye ja sakte hain. Har press pe halka vibration.
 
 ## Project structure

@@ -16,7 +16,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-public class MainActivity extends Activity implements NetClient.Listener {
+public class MainActivity extends Activity implements NetClient.Listener, GamepadView.EditListener {
 
     static final int DEFAULT_PORT = 7714;
 
@@ -26,6 +26,9 @@ public class MainActivity extends Activity implements NetClient.Listener {
     private Button connectBtn;
     private SharedPreferences prefs;
     private boolean wantConnected;
+    private LinearLayout playBar, editBar;
+    private TextView editInfo;
+    private Button hideBtn;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -38,44 +41,129 @@ public class MainActivity extends Activity implements NetClient.Listener {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(12, 40, 24));
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        int pad8 = dp(8);
-        bar.setPadding(pad8, dp(2), pad8, dp(2));
-        bar.setBackgroundColor(Color.rgb(6, 26, 14));
+        // ---- normal bar
+        playBar = newBar();
 
         TextView title = new TextView(this);
         title.setText("DBC14 Controller");
         title.setTextColor(Color.rgb(240, 220, 160));
         title.setTextSize(14);
-        title.setPadding(0, 0, pad8 * 2, 0);
-        bar.addView(title);
+        title.setPadding(0, 0, dp(16), 0);
+        playBar.addView(title);
 
         status = new TextView(this);
         status.setTextColor(Color.LTGRAY);
         status.setTextSize(12);
         status.setSingleLine(true);
-        bar.addView(status, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        playBar.addView(status, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button layoutBtn = smallButton("Layout");
+        layoutBtn.setOnClickListener(v -> setEdit(true));
+        playBar.addView(layoutBtn);
 
         Button settings = smallButton("Settings");
         settings.setOnClickListener(v -> showSettings());
-        bar.addView(settings);
+        playBar.addView(settings);
 
         connectBtn = smallButton("Connect");
         connectBtn.setOnClickListener(v -> {
             if (wantConnected) disconnect(); else connect();
         });
-        bar.addView(connectBtn);
+        playBar.addView(connectBtn);
 
-        root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+        // ---- layout editor bar
+        editBar = newBar();
+        editInfo = new TextView(this);
+        editInfo.setTextColor(Color.rgb(255, 230, 90));
+        editInfo.setTextSize(12);
+        editInfo.setSingleLine(true);
+        editBar.addView(editInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        pad = new GamepadView(this, net);
+        Button smaller = smallButton("\u2212 Size");
+        smaller.setOnClickListener(v -> pad.scaleSelected(1f / 1.1f));
+        editBar.addView(smaller);
+        Button bigger = smallButton("+ Size");
+        bigger.setOnClickListener(v -> pad.scaleSelected(1.1f));
+        editBar.addView(bigger);
+        hideBtn = smallButton("Hide");
+        hideBtn.setOnClickListener(v -> pad.toggleSelectedVisible());
+        editBar.addView(hideBtn);
+        Button label = smallButton("Label");
+        label.setOnClickListener(v -> editLabel());
+        editBar.addView(label);
+        Button reset = smallButton("Reset");
+        reset.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Reset layout?")
+                .setMessage("Sab buttons default jagah aur size par wapas aa jayenge.")
+                .setPositiveButton("Reset", (d, w) -> pad.resetLayout())
+                .setNegativeButton("Cancel", null)
+                .setOnDismissListener(d -> hideSystemUi())
+                .show());
+        editBar.addView(reset);
+        Button done = smallButton("Done");
+        done.setOnClickListener(v -> setEdit(false));
+        editBar.addView(done);
+        editBar.setVisibility(View.GONE);
+
+        root.addView(playBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+        root.addView(editBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        pad = new GamepadView(this, net, getSharedPreferences("dbc14_layout", MODE_PRIVATE));
+        pad.setEditListener(this);
         root.addView(pad, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
         onStatus(false, "Not connected - tap Connect");
         hideSystemUi();
+    }
+
+    private LinearLayout newBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(8), dp(2), dp(8), dp(2));
+        bar.setBackgroundColor(Color.rgb(6, 26, 14));
+        return bar;
+    }
+
+    private void setEdit(boolean on) {
+        pad.setEditMode(on);
+        playBar.setVisibility(on ? View.GONE : View.VISIBLE);
+        editBar.setVisibility(on ? View.VISIBLE : View.GONE);
+    }
+
+    @Override
+    public void onSelectionChanged(String name, boolean visible) {
+        editInfo.setText(name == null
+                ? "Kisi button/joystick ko tap karo, phir kheench ke le jao (2 ungli = size)"
+                : "Selected: " + name + "  \u2022 drag = move, pinch = size");
+        hideBtn.setText(visible ? "Hide" : "Show");
+    }
+
+    private void editLabel() {
+        if (!pad.isEditMode()) return;
+        if (!pad.hasSelection()) {
+            android.widget.Toast.makeText(this, "Pehle koi button tap karke select karo", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String cur = pad.selectedLabel();
+        final EditText et = new EditText(this);
+        et.setSingleLine(true);
+        et.setHint("e.g. Loft, Defend, Run");
+        if (cur != null) et.setText(cur);
+        new AlertDialog.Builder(this)
+                .setTitle("Button ka label")
+                .setMessage("Khali chhodo to default label wapas aa jayega.")
+                .setView(et)
+                .setPositiveButton("Save", (d, w) -> pad.setSelectedLabel(et.getText().toString()))
+                .setNegativeButton("Cancel", null)
+                .setOnDismissListener(d -> hideSystemUi())
+                .show();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (pad.isEditMode()) setEdit(false); else super.onBackPressed();
     }
 
     private Button smallButton(String text) {
